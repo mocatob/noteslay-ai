@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NoteSlay AI — notes to flashcards, locally</title>
+<style>
+:root{--bg:#0f1226;--card:#1a1e3d;--ink:#f2f3ff;--mut:#aab;--acc:#7c5cff;--acc2:#00d4a6}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+main{max-width:980px;margin:auto;padding:24px}h1{font-size:2.2rem;margin:.2em 0}.tag{color:var(--acc2);font-weight:700}
+textarea{width:100%;min-height:180px;border-radius:12px;padding:14px;background:var(--card);color:var(--ink);border:1px solid #333a6e}
+button{background:var(--acc);color:#fff;border:0;border-radius:10px;padding:11px 18px;font-weight:700;cursor:pointer;margin:8px 6px 8px 0}
+button.alt{background:#2a3060}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:18px}
+.card{background:var(--card);border-radius:14px;padding:16px}.chip{display:inline-block;background:#2a3060;border-radius:99px;padding:3px 10px;margin:2px}
+.flash{cursor:pointer;border:1px solid #333a6e;border-radius:10px;padding:12px;margin:8px 0}.flash .back{display:none;color:var(--acc2)}
+.flash.open .back{display:block}.flash small{display:block;margin-top:6px}small{color:var(--mut)}label{display:block;margin:8px 0}
+fieldset{min-width:0;border:1px solid #333a6e;border-radius:10px;margin:10px 0;padding:10px 12px}legend{padding:0 6px;line-height:1.4}
+</style></head><body><main>
+<p class="tag">SLAY HACKS 2026 · Education / Responsible AI</p>
+<h1>⚔️ NoteSlay AI</h1>
+<p>Paste lecture notes. Get a summary, flashcards, a quiz and a spaced-repetition plan — <b>100% in your browser</b>. No account, no API key, your notes never leave your device.</p>
+<textarea id="notes" aria-label="Lecture notes" placeholder="Paste your lecture notes here (English or Indonesian)…"></textarea>
+<div><button id="go">Slay my notes</button><button class="alt" id="sample">Load sample notes</button><button class="alt" id="export">Export JSON</button><button class="alt" id="anki">Export Anki (.tsv)</button></div>
+<p><small id="stats"></small></p>
+<section class="grid">
+ <article class="card"><h2>Summary</h2><div id="summary">—</div><h3>Keywords</h3><div id="kw"></div></article>
+ <article class="card"><h2>Flashcards <small>(click to flip)</small></h2><div id="cards">—</div></article>
+ <article class="card"><h2>Quiz</h2><div id="quiz">—</div><button class="alt" id="check">Check answers</button><p id="score"></p></article>
+ <article class="card"><h2>7-day study plan</h2><div id="plan">—</div></article>
+</section>
+<p><small>How it works: extractive NLP (term-frequency sentence ranking, definition detection, cloze generation) running locally in core.js. It summarises only what you wrote — it cannot invent facts.</small></p>
+</main>
+<script src="core.js"></script>
+<script>
+const $=id=>document.getElementById(id); const esc=NoteSlay.esc; let last=null;
+const SAMPLE=`Photosynthesis is the process by which green plants convert sunlight, water, and carbon dioxide into glucose and oxygen. Chlorophyll is the green pigment in leaves that absorbs light energy, mainly in the blue and red parts of the spectrum. The light-dependent reactions take place in the thylakoid membranes and produce ATP and NADPH. The Calvin cycle is the stage that uses ATP and NADPH to fix carbon dioxide into organic molecules. Stomata are small pores on the leaf surface that allow gas exchange while controlling water loss. Temperature, light intensity, and carbon dioxide concentration are the main factors that limit the rate of photosynthesis. Farmers use this knowledge to optimise greenhouse conditions, because higher light and carbon dioxide can increase crop growth until another factor becomes limiting.`;
+$("sample").onclick=()=>{$("notes").value=SAMPLE;$("go").click();};
+$("go").onclick=()=>{
+ const t=$("notes").value.trim(); if(t.split(/\s+/).length<30){$("stats").textContent="Please paste at least ~30 words of notes.";return;}
+ last=NoteSlay.analyze(t);
+ $("stats").textContent=`${last.wordCount} words · ${last.sentenceCount} sentences · ~${last.readingMinutes} min read · processed locally`;
+ $("summary").innerHTML=last.summary.map(s=>`<p>${esc(s)}</p>`).join("");
+ $("kw").innerHTML=last.keywords.map(k=>`<span class="chip">${esc(k.word)} ×${k.count}</span>`).join("");
+ $("cards").innerHTML=last.flashcards.map(c=>`<div class="flash" tabindex="0" role="button" aria-expanded="false" aria-label="Flashcard, activate to flip"><b>${esc(c.front)}</b><p class="back">${esc(c.back)}</p><small>${esc(c.type)}</small></div>`).join("")||"No cards found.";
+ document.querySelectorAll(".flash").forEach(el=>{const flip=()=>{el.classList.toggle("open");el.setAttribute("aria-expanded",el.classList.contains("open"));};el.onclick=flip;el.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();flip();}};});
+ $("quiz").innerHTML=last.quiz.map((q,i)=>`<fieldset><legend>${i+1}. ${esc(q.question)}</legend>${q.options.map((o,j)=>`<label><input type="radio" name="q${i}" value="${j}"> ${esc(o)}</label>`).join("")}</fieldset>`).join("")||"No quiz yet.";
+ $("plan").innerHTML=last.plan.map(p=>`<p>Day +${p.dayOffset}: session ${p.session}, ${p.cards} cards — ${esc(p.focus)}</p>`).join("");
+};
+$("check").onclick=()=>{ if(!last)return; let ok=0; last.quiz.forEach((q,i)=>{const s=document.querySelector(`input[name=q${i}]:checked`); if(s&&+s.value===q.answerIndex)ok++;}); $("score").textContent=`Score: ${ok}/${last.quiz.length}`; };
+if(location.hash==="#demo")$("sample").click();
+$("export").onclick=()=>{ if(!last)return alert("Run analysis first"); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([JSON.stringify(last,null,2)],{type:"application/json"})); a.download="noteslay.json"; a.click(); };
+$("anki").onclick=()=>{ if(!last)return alert("Run analysis first"); const a=document.createElement("a"); a.href=URL.createObjectURL(new Blob([NoteSlay.toAnkiTSV(last.flashcards)],{type:"text/tab-separated-values"})); a.download="noteslay-anki.tsv"; a.click(); };
+</script></body></html>
